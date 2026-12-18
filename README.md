@@ -39,7 +39,7 @@ docs/        usage, configuration, data format, evaluation, visualization
 
 FunREC's code and datasets are licensed under the [MIT License](LICENSE).
 
-The following dependencies are released under different licenses: [SAM](https://github.com/facebookresearch/segment-anything/blob/main/LICENSE) (Apache License 2.0), [SAM3](https://github.com/facebookresearch/sam3/blob/main/LICENSE) (SAM License), [TAPIP3D](https://github.com/zbw001/TAPIP3D/blob/main/LICENSE) (Apache License 2.0), and [Ceres Solver](https://github.com/ceres-solver/ceres-solver/blob/master/LICENSE) (Apache License 2.0).
+The following dependencies are released under different licenses: [SAM](https://github.com/facebookresearch/segment-anything/blob/main/LICENSE) (Apache License 2.0), [SAM3](https://github.com/facebookresearch/sam3/blob/main/LICENSE) (SAM License), [TAPIP3D](https://github.com/zbw001/TAPIP3D/blob/main/LICENSE) (Apache License 2.0), and [Ceres Solver](https://github.com/ceres-solver/ceres-solver/blob/master/LICENSE) (BSD 3-Clause License).
 
 ## 🙏 Acknowledgments
 
