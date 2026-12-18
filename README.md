@@ -7,10 +7,11 @@
   <a href="https://raw.githubusercontent.com/functionalscenes/functionalscenes.github.io/refs/heads/main/static/videos/short_vid.mp4">Watch the overview video</a>
 </video>
 
-FunREC reconstructs **functional 3D scenes** from RGB-D video. Given a sequence in which a
-person interacts with an object, it recovers the static scene geometry, segments the
-articulated part that moved, estimates that part's articulation (revolute or prismatic, with
-its axis and pivot), and fuses both into meshes.
+FunREC takes a single egocentric RGB-D interaction video and reconstructs a functional 3D
+digital twin of the environment. The system automatically identifies articulated scene
+components, estimates their kinematic parameters along with per-timestep poses, and jointly
+reconstructs the static scene and each movable part, including interiors. The final output is
+a 3D scene reconstruction with fully interactable articulated elements.
 
 
 
