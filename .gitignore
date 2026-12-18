@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# compiled extensions
+build/
+*.so
+
+# environments and editors
+.env
+.envrc
+.venv/
+env/
+venv/
+.vscode/
+.idea/
+
+# datasets and pipeline outputs (directories or links)
+data
+output
+
+# logs
+logs/
+*.log
+
+# model checkpoints
+checkpoints/
+*.pth
+*.pt
+*.ckpt

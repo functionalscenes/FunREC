@@ -1,0 +1,316 @@
+# FunREC on synthetic recordings (OmniFun4D). For details, see docs/CONFIGURATION.md.
+
+output: # Result folders
+  # Folder that all results are written to, as <output_dir>/<scene_id>/<interaction_id>/. A relative path
+  # starts at the folder you run the command from. --output_dir overrides it
+  output_dir: "output"
+  matches: "matches" # Pixel matches, written only with model.save_matches_to_disk
+  hand_seg: "hand_seg" # Hand masks
+  object_seg: "object_seg" # Object masks
+  camera_poses: "camera_poses" # Camera poses and their checks
+  tracks: "tracks" # 3D tracks and the selection of the moving part
+  tracks_viz: "tracks_viz" # Point clouds of the grouped tracks
+  oversegmentation: "oversegmentation" # Segments of the keyframes
+  part_seg: "part_seg" # Masks of the moving part
+  part_poses: "part_poses" # Joint parameters and part poses
+  articulation_type: "articulation_type" # Joint type and object label
+  video_tmp_folder: "video_tmp" # Temporary frames for SAM 3, deleted after use
+  reconstruction: "reconstruction" # Static mesh and part mesh
+
+video_sequence: # Input video
+  # Process every N-th frame of the interaction, starting at its first frame.
+  frame_every: 2
+  max_depth: 10.0 # Depth beyond this is ignored by the camera poses and the meshes, in metres
+  min_depth: 0.2 # Depth closer than this is ignored in the part mesh and in scene mode, in metres
+  # Kind of recording: "real" or "synthetic". "synthetic" skips the hand segmentation
+  # and tells Gemini that no person is visible
+  video_type: "synthetic"
+
+model: # Pipeline that reconstructs one interaction
+  num_threads: -1 # CPU threads of part_pose and reconstruction. -1 uses all available CPUs
+
+  articulation_type: # Finds the joint type of the part and a short label of the object
+    # Where type and label come from. --articulation_source overrides it
+    #   "gemini":     Gemini, with the key in the GEMINI_API_KEY environment variable
+    #   "annotation": the type from the ground truth, and a part noun from the description of the interaction
+    #   "saved":      predicted_interactions.json in the folder of the recording
+    source: "gemini"
+    gemini_model: "gemini-3.8-flash" # Gemini model to use
+    num_images: 8 # Number of frames sent to Gemini, spread evenly over the interaction
+
+  hand_segmentation: # SAM 3 detects hands and arms on keyframes and propagates the masks through the video
+    mode: "both" # What to segment: "hand", "arm" or "both"
+    debug: False # Also write the masks and overlays as images
+    hand_query: "human hand" # Text prompt for hands
+    arm_query: "human arm" # Text prompt for arms
+    keyframe_interval: 10 # Detect on every N-th processed frame
+    confidence_threshold: 0.5 # Lowest confidence of a detection that is kept
+    # How detections are propagated
+    #   "union_seed":     tracks hands and arms together as one mask
+    #   "text_per_query": tracks each text prompt separately
+    propagation_strategy: "union_seed"
+    sam3_video: # Propagation with SAM 3
+      # Direction of the propagation: "forward", "backward" or "both". Use "both" with "text_per_query"
+      propagate_direction: "backward"
+
+  # SAM 3 segments the object named by the label, to show the later steps where to look for the moving part
+  object_segmentation:
+    keyframe_interval: 5 # Detect on every N-th processed frame. Normally equal to 3d_tracks.keyframe_interval
+    confidence_threshold: 0.5 # Lowest confidence of a detection that is kept
+    debug: False # Also write overlays of the detected and the propagated masks
+    sam3_video: # Propagation with SAM 3
+      propagate_direction: "both" # Direction of the propagation: "forward", "backward" or "both"
+
+  matches: # Matching of frame pairs with RoMaV2, used by the camera_pose step and by scene mode
+    # Image resolution of the matcher, from low to high: "turbo", "fast", "base", "precise".
+    # "mega1500" selects RoMaV2's benchmark setting
+    roma_setting: "base"
+    roma_batch_size: 8 # Frame pairs matched at once. Lower it to use less GPU memory
+    num_matches: 5000 # Matches sampled per frame pair
+    # Every N-th processed frame is also matched with other keyframes, in
+    # addition to the pairs of consecutive frames
+    keyframe_interval: 10
+    # Longest distance between two matched keyframes, in multiples of keyframe_interval.
+    # null matches all keyframes with each other
+    max_keyframe_gap: 1
+
+  camera_pose: # Estimates the camera motion between matched frames and combines all pairs in a pose graph
+    match_cell_size: [16, 16] # Keep one match per image cell of this size, in pixels
+    # Largest 3D distance between two matched points that still agree with a camera motion, in metres
+    max_correspondence_distance: 0.01
+    use_essential_matrix_fitting: False # Filter the matches with an essential matrix before the 3D fit
+    # Weight each frame pair in the pose graph by its matched points. False gives all pairs the same weight
+    compute_info_matrix: True
+    seed: 0 # Random seed of the match sampling
+    num_threads: 8 # CPU threads that load the depth maps
+    # Mark the poses as suspect in camera_poses/diagnostics.json when the pose graph starts
+    # with a higher error per frame than this
+    suspect_residual_per_node: 5.0
+    # Estimate suspect poses a second time without the matches on hands and object,
+    # and keep the result with the lower error
+    rerun_suspect_with_object_masks: False
+    match_weights: # Influence of matches on hands and objects, which do not follow the camera motion
+      use_hand_masks: False # Leave out matches that touch a hand in either frame
+      use_object_masks: False # Give matches that touch the object in either frame a lower weight
+      # Where the weight of matches on the object comes from. "fixed" uses object_weight. "mask_confidence"
+      # uses the confidence of the object masks in the two frames
+      object_weight_source: "fixed"
+      object_weight: 0.25 # Weight for "fixed", from 0 to 1. 0.0 leaves out all matches on the object
+      # What the weight does
+      #   "drop":            keeps only this share of the matches on the object, and scales their confidence
+      #   "scale":           keeps all matches and scales their confidence. Needs order_by_confidence: True or
+      #                      cell_selection: "confidence"
+      #   "before_sampling": scales the confidence before the matches are sampled, so that fewer are sampled
+      #                      on the object
+      object_weight_mode: "drop"
+      # Which match a cell of match_cell_size keeps: "random", or the one with the highest "confidence"
+      cell_selection: "random"
+      order_by_confidence: False # Let the 3D fit try the most confident matches first (PROSAC)
+    pgo: # Pose graph
+      prune_confidence_thr: 0.25 # Remove keyframe pairs whose confidence falls below this during the optimization
+      # Trust in keyframe pairs compared with consecutive frames. Higher values trust them more
+      preference_loop_closure: 1.0
+
+  oversegmentation: # SAM 1 splits each keyframe into small segments
+    # Segment every N-th processed frame. 3d_tracks.keyframe_interval and
+    # part_segmentation.keyframe_interval must be multiples of it
+    keyframe_interval: 5
+    debug: False # Also write one overlay per keyframe
+    sam: # Mask generator. Rerun this step after you change one of these values
+      points_per_side: 32 # Point prompts along each side of the image. More points find smaller segments
+      points_per_batch: 256 # Prompts processed at once. Lower it to use less GPU memory
+      pred_iou_thresh: 0.7 # Lowest mask quality, as predicted by SAM, that is kept
+      box_nms_thresh: 0.6 # Overlap above which two masks count as duplicates
+      # Lowest stability of a mask that is kept. A stable mask hardly changes with the
+      # threshold that turns it into a binary mask
+      stability_score_thresh: 0.85
+      crop_n_layers: 1 # Layers of image crops that are segmented in addition to the full image. 0 turns them off
+      crop_n_points_downscale_factor: 2 # Factor by which each crop layer reduces points_per_side
+      min_mask_region_area: 100 # Remove holes and separate pieces of a mask that are smaller than this, in pixels
+      allow_tf32: False # Use lower-precision matrix products (TF32)
+
+  3d_tracks: # TAPIP3D tracks points on and around the object through the whole interaction
+    debug: False # Also write an overlay of the starting points per keyframe
+    save_viewer_inputs: False # Also store the resized video and depth in tracks/result.npz
+    # Track keyframes within 8 frames of the start or end in that direction too, by padding the video
+    pad_short_slices: False
+    # Points per side of the grid for "bbox_grid". Also sets the grid of extra points over
+    # the whole image that supports the tracker
+    query_grid_size: 16
+    num_iters: 6 # Refinement iterations of the tracker
+    resolution_factor: 2 # Number of pixels the tracker works on, relative to its base resolution of 512x384
+    tapip3d_model_path: "third_party/tapip3d/checkpoints/tapip3d_final.pth" # Checkpoint of the tracker
+    keyframe_interval: 5 # Start new tracks on every N-th processed frame
+    exclude_hands: False # Start no tracks on the hand masks
+    hand_mask_dilation_kernel_size: 16 # Widen the hand masks with a kernel of this size, in pixels
+    num_threads: 8 # CPU threads that prepare the images
+    object_bbox_scale: 1.5 # Enlarge the boxes around the object masks by this factor
+    # Where tracks start. "per_segment" spreads the points over the segments of the oversegmentation step
+    # inside the object boxes. "bbox_grid" places a regular grid in each box
+    query_mode: "per_segment"
+    per_segment: # For query_mode "per_segment". Pixels are counted at the resolution of the tracker
+      query_spacing_px: 8 # Distance between neighbouring points, in pixels
+      min_points_per_segment: 3 # Fewest points per segment and object box
+      max_points_per_segment: 50 # Most points per segment and object box
+      max_queries_per_keyframe: 512 # Most points per keyframe
+      min_segment_area: 100 # Smallest segment that receives points, in pixels
+      bbox_overlap_threshold: 0.3 # Share of a segment that must lie inside the object box
+
+  moving_tracks: # Separates moving from static tracks and selects the tracks of the moving part
+    min_displacement: 0.02 # A track is moving when its displacement exceeds this, in metres
+    displacement: "mean" # Displacement of a track over the frames in which it is visible: "mean" or "max"
+    # Position the displacement is measured from: the first frame in which the track is visible
+    # ("first_visible"), or the first frame of the interaction ("first_frame")
+    static_reference: "first_visible"
+    # How the moving tracks are grouped. "rigid" finds tracks that move together as one rigid body.
+    # "hdbscan" finds clusters of tracks with similar motion
+    grouping: "rigid"
+    # Which group is the part: the one with the largest motion ("motion"), or the one that
+    # overlaps the object masks most ("object_mask")
+    select_by: "motion"
+    size_exponent: 1.0 # For select_by "motion": influence of the group size. 0 ignores the size
+    clustering: # For grouping "hdbscan"
+      min_cluster_size: 2 # Smallest cluster (HDBSCAN)
+      # Neighbours that define a dense region (HDBSCAN). Higher values leave more tracks without a cluster
+      min_samples: 10
+      min_probability: 0.25 # Lowest membership probability of a track that stays in its cluster
+    # Two points on the same rigid body keep their distance while they move. These settings define when two
+    # tracks pass this test, and how groups are built from it
+    rigid_consensus:
+      min_motion: 0.02 # Compare two tracks only if both move at least this much while visible together, in metres
+      distance_ratio: 0.3 # Largest change of the distance between the two tracks, as a fraction of their motion
+      distance_tol: 0.02 # Largest change of the distance between the two tracks, in metres. Both limits must hold
+      min_co_visible_frames: 3 # Compare two tracks only if both are visible in at least this many frames
+      # A track joins a group if it passes the test with this share of the members it is compared with
+      min_agreement: 0.5
+      min_pairs: 3 # A track joins a group only if it is compared with at least this many members
+      min_group_size: 5 # Smallest group
+      max_groups: 8 # Largest number of groups
+      max_iterations: 5 # Rounds in which the members of a group are updated
+      refine_selected: True # After the selection, drop tracks that do not move with the part and add those that do
+      # Also save support tracks. They are at rest while visible, but their predicted positions follow
+      # the part. The part_segmentation step uses them
+      extend_support: True
+    # The selection is marked as suspect in tracks/selection.json when one of these limits is
+    # violated. The selection itself does not change
+    checks:
+      min_tracks: 15 # Fewest selected tracks
+      max_moving_fraction: 0.7 # Largest share of all tracks that may be moving
+      min_visible_tracks: 3 # Fewest selected tracks that must be visible for a frame to observe the part
+      max_gap_frames: 10 # Most consecutive processed frames that may not observe the part
+
+  part_segmentation: # The tracks vote on keyframes for the segments of the moving part, and SAM 3 propagates the masks
+    keyframe_interval: 5 # Vote on every N-th processed frame
+    use_support_tracks: True # Let the support tracks of the moving_tracks step vote too
+    min_segment_points: 4 # A segment can join the mask only if it contains at least this many track points
+    exclude_hands: False # Remove the hands from the masks and ignore track points on them
+    debug: False # Also write the masks and overlays of the tracks, the voted masks and the result
+    # A voted mask is passed to SAM 3 only if it meets all three conditions. If no keyframe does, SAM 3
+    # receives points from the selected tracks instead
+    prompt_acceptance:
+      min_moving_share: 0.8 # Share of the track points inside the mask that belong to the moving part
+      min_moving_coverage: 0.8 # Share of the moving part's track points that lie inside the mask
+      min_moving_points: 2 # Number of the moving part's track points inside the mask
+    # Optional second vote that uses depth instead of tracks, for plain surfaces such as the floor of a
+    # drawer. If other frames look through the place where a surface was, the surface must have moved
+    free_space_vote:
+      enabled: False # Add segments that have moved by this test and connect to the voted mask
+      # Another frame looks through a point if it measures a depth more than this behind it, in metres
+      depth_margin: 0.05
+      # Distance around the projected point within which this must hold, as a fraction of the focal length
+      pixel_tolerance: 0.01
+      pixel_step: 4 # Test every N-th pixel in each direction
+      frame_step: 1 # Compare with every N-th processed frame
+      min_frames: 5 # A pixel has moved if at least this many frames look through it
+      min_share: 0.5 # A segment has moved if at least this share of its tested pixels has moved
+      min_pixels: 80 # Smallest area that the tested pixels of a segment must cover, in image pixels
+    sam3_video: # Propagation with SAM 3
+      propagate_direction: "both" # Direction of the propagation: "forward", "backward" or "both"
+
+  part_pose: # Estimates the joint and the state of the part in every processed frame
+    window_size: 5 # Compare each processed frame with the next N ones
+    # Also compare frames that are a multiple of this many processed frames
+    # apart. Must be larger than window_size
+    long_stride: 10
+    max_long_strides: null # Longest of these additional pairs, in multiples of long_stride. null sets no limit
+    # Largest distance between a tracked point and its position after the fitted motion, in metres
+    max_correspondence_distance: 0.01
+    compute_info_matrix: True # Weight each frame pair by its points. False gives all pairs the same weight
+    # Use a track only in frames where its visibility score is at least this, from 0 to 1.
+    # null uses the tracker's own limit of 0.9
+    min_visibility: null
+    weight_by_visibility: True # Give points with a higher visibility score more weight
+    order_by_visibility: True # Let the rigid fit try the points with the highest visibility scores first (PROSAC)
+    ransac_max_iterations: 1000 # Iterations of the robust fit of each frame pair
+    max_pivot_distance: 1.0 # Mark the result as suspect if the hinge is further than this from the tracks, in metres
+    # Mark the result as suspect if no fit between distant frames confirms the motion over
+    # more consecutive frame steps than this
+    max_unconfirmed_steps: 9
+    stationary_tracks: # Selected tracks that do not move with the part
+      enabled: True # Leave out selected tracks that stay in place while the others move
+      static_thr: 0.01 # A track that moves less than this between two frames is at rest, in metres
+      moving_thr: 0.03 # A track that moves more than this between two frames has moved, in metres
+      # Leave out a track that is at rest in more than this share of the frame pairs in which the part moves
+      max_stationary_fraction: 0.3
+    pgo: # Pose graph, solved in two rounds
+      iterations: 4000 # Most iterations of the solver, in each round
+      # After the first round, remove pairs of non-adjacent frames whose confidence is not above this
+      prune_confidence_thr: 0.25
+      preference_loop_closure: 1.0 # First round: trust in pairs of non-adjacent frames. Higher values trust them more
+      # Second round: trust in pairs of non-adjacent frames. Lower values require
+      # these pairs to agree more closely
+      refine_preference_loop_closure: 0.03
+      # First round: weight of the assumption that the part does not move between two frames without a fit
+      unmeasured_step_weight: 0.01
+      min_step_points: 10 # Second round: fewest points that the fit of two consecutive frames must rest on
+      # Second round: weight that keeps the result of the first round between two
+      # consecutive frames without a usable fit
+      held_step_weight: 1.0
+      # If at most this many frames at the start or the end have no measurement, continue the
+      # motion of their neighbours. 0 turns this off
+      max_extrapolated_frames: 3
+
+  reconstruction: # Fuses the depth maps into a mesh of the static scene and a mesh of the moving part
+    exclude_hands: False # Leave the hands out of the static mesh
+    # How strictly stray surface is removed from both meshes
+    #   "strict": keeps part surface that is seen in at least 3 frames, lies on the part mask in 35 % of them,
+    #             and is not looked through by the cameras
+    #   "soft":   only asks for 2 frames and 20 %
+    #   "off":    fuses the masked depth without any removal. Keep the quotes, YAML reads a bare off as False
+    cleanup: "strict"
+    voxel_length: 0.005 # Size of a voxel, in metres. Smaller voxels give finer meshes and need more memory
+    # Distance around the measured surface within which depth is averaged, in metres. Usually a few voxels
+    sdf_trunc: 0.025
+
+scene: # Scene mode, which reconstructs a whole recording (scripts/run_scene.py)
+  fragments: # Finding the interactions in the recording
+    # Where the interactions come from. "gemini" finds them in the video. "annotation" takes them
+    # from the dataset. --fragment_source overrides it
+    source: "gemini"
+    recording_fps: 15 # Frame rate of the recording. Set it for your own recordings, because Gemini answers in seconds
+    gemini_video_fps: 5 # Frames per second of the video sent to Gemini
+    gemini_video_height: 480 # Height of the video sent to Gemini, in pixels
+    # How Gemini gives times: as minutes and seconds ("timestamp"), or as frame numbers
+    # written into the images ("frame_number")
+    time_format: "timestamp"
+    media_resolution: "low" # Detail at which Gemini reads each frame: "low", "medium" or "high"
+    # Frames of the recording added before each interaction that Gemini finds. They never
+    # reach into the neighbouring interaction
+    pad_start: 0
+    pad_end: 0 # Frames of the recording added after each interaction that Gemini finds
+    max_static_frames: 60 # Longest static fragment, in processed frames. Longer ones are divided
+  alignment: # Aligning the fragments
+    refine: True # Cut the fragments into short rigid chunks and optimize the poses of all chunks together
+    preference_loop_closure: 5.0 # Trust in loop closures compared with the shared frames. Higher values trust them more
+    # If the camera poses of an interaction do not fit the rest of the scene, locate its frames
+    # again one by one, using the other fragments
+    relocalise: True
+    # Run the steps after camera_pose again for the relocalised interactions. With False, the static mesh
+    # uses the relocalised camera poses, and the parts keep their first result
+    rerun_relocalised: True
+  reconstruction: # Fusing the scene
+    voxel_length: 0.006 # Size of a voxel, in metres
+    max_depth: 10.0 # Depth beyond this is not fused, in metres
+    # Leave out each part also while it is at rest, where it was before and after its interaction
+    remove_resting_parts: True
+    skip_suspect_parts: False # Leave parts whose poses are marked as suspect out of the scene

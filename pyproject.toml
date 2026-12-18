@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "funrec"
+version = "0.1.0"
+description = "Functional Reconstruction from RGB-D video sequences"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    # --- PyTorch stack ---
+    # torchvision, xformers and torch-scatter are built against one torch version each.
+    "torch==2.7.1",
+    "torchvision==0.22.1",
+    "xformers==0.0.31.post1",
+    "torch-scatter==2.1.2",
+
+    # --- Core ---
+    "numpy>=1.26,<2",  # required by sam3
+    "setuptools<81",  # required by sam3 (pkg_resources)
+    "scipy==1.15.3",
+    "scikit-learn==1.9.0",
+    "matplotlib",
+    "tqdm",
+    "tyro>=1.0,<2",
+    "pyyaml",
+
+    # --- Vision / geometry ---
+    "opencv-python==4.11.0.86",
+    "open3d==0.19.0",
+    "trimesh>=4.12,<5",
+    "pyglet<2",
+    "scikit-image",
+    "imageio",
+    "einops",
+    "hdbscan==0.8.44",
+
+    # --- Visualization ---
+    "viser>=1.0.30,<2",
+
+    # --- Misc ---
+    "gdown",
+    "pillow",
+
+    # --- TAPIP3D ---
+    "hydra-core",
+    "python-box[all]~=7.0",
+    "rich",
+    "av",
+    "sophuspy",
+
+    # --- SAM 3 ---
+    "psutil",
+
+    # --- Gemini ---
+    "google-genai>=2.11,<3",
+]
+
+[project.optional-dependencies]
+eval = [
+    "evo",
+    # pytorch3d is not on PyPI and needs --no-build-isolation; `bash install.sh --eval` builds it.
+]
+
+# The importable packages; the other top-level folders are not installed.
+[tool.setuptools.packages.find]
+include = ["funrec*", "toolkit*"]
+
+# --- CUDA builds of PyTorch and its extensions, for uv ---
+[tool.uv]
+find-links = [
+    "https://data.pyg.org/whl/torch-2.7.1+cu126.html",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+torchvision = { index = "pytorch-cu126" }
+xformers = { index = "pytorch-cu126" }

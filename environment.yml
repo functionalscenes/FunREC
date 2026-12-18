@@ -1,0 +1,47 @@
+name: funrec
+channels:
+  - conda-forge
+dependencies:
+  # --- Python & pip ---
+  - python=3.12
+  - pip
+
+  # --- Build tools ---
+  - cmake
+  - ninja
+  - make
+  - pkg-config
+
+  # --- Core math & linear algebra stack ---
+  - eigen=5.0
+  - openblas
+  - lapack
+  # SuiteSparse, the sparse solver behind Ceres. Build 7100101 runs on every x86-64 CPU.
+  - suitesparse=7.10.1=*_7100101
+  - tbb
+  - boost
+
+  # --- Ceres Solver stack ---
+  - ceres-solver=2.2.0=*cpu*
+  - glog
+  - gflags
+  - fmt
+
+  # --- OpenCV ---
+  - libopencv
+
+  # --- Python/C++ bindings ---
+  - pybind11=3.0
+
+  # --- Compilers (GCC 12, used for every C++/CUDA extension built by install.sh) ---
+  - gcc_linux-64=12.*
+  - gxx_linux-64=12.*
+  - gfortran_linux-64=12.*
+  - gcc_impl_linux-64=12.*
+  - gxx_impl_linux-64=12.*
+  - libgomp
+
+  # --- CUDA toolkit (nvcc for pointops2 and pytorch3d; the version of the PyTorch wheels) ---
+  - cuda-toolkit=12.6
+
+  # PyTorch and the Python packages are installed with pip by install.sh (see pyproject.toml).

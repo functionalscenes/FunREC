@@ -1,0 +1,6 @@
+{
+    "part_masks": "part_seg/",
+    "camera_poses": "camera_poses/camera_poses.json",
+    "part_poses": "part_poses/part_poses.json",
+    "part_mesh": "reconstruction/part.ply"
+}
