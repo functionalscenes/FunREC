@@ -2,10 +2,7 @@
 
 # Reconstructing Functional 3D Scenes from Egocentric Interaction Videos
 
-<video src="https://raw.githubusercontent.com/functionalscenes/functionalscenes.github.io/refs/heads/main/static/videos/short_vid.mp4"
-       controls muted loop playsinline width="100%">
-  <a href="https://raw.githubusercontent.com/functionalscenes/functionalscenes.github.io/refs/heads/main/static/videos/short_vid.mp4">Watch the overview video</a>
-</video>
+<img src="assets/teaser.webp" alt="FunREC overview" width="100%">
 
 FunREC takes a single egocentric RGB-D interaction video and reconstructs a functional 3D
 digital twin of the environment. The system automatically identifies articulated scene
